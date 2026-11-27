@@ -9,7 +9,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -73,10 +72,12 @@ class Art {
   }
 
   static Future<void> _load(String path) async {
-    final data = await rootBundle.load('assets/$path');
-    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-    final frame = await codec.getNextFrame();
-    imgs[path] = frame.image;
+    try {
+      final data = await rootBundle.load('assets/$path');
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final frame = await codec.getNextFrame();
+      imgs[path] = frame.image;
+    } catch (_) {}
   }
 
   static ui.Image get(String path) => imgs[path]!;
@@ -129,7 +130,7 @@ class Notifier {
       // Android 13+ runtime permission (safe no-op on older versions)
       final android = _p.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
-          await android?.requestNotificationsPermission();
+      await android?.requestNotificationsPermission();
       try {
         tzdata.initializeTimeZones();
         tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
@@ -203,7 +204,7 @@ class SaveData {
 
   int coins = 0;
   int unlockedLevel = 1;
-  List<int> stars = [0, 0, 0, 0]; // stars collected per level (0/1)
+  List<int> stars = List.filled(kLevels.length, 0); // stars collected per level (0/1)
   Set<String> awards = {};
   Set<String> owned = {'kai'};
   String character = 'kai';
@@ -220,7 +221,9 @@ class SaveData {
         s.coins = (m['coins'] as num?)?.toInt() ?? 0;
         s.unlockedLevel = ((m['unlockedLevel'] as num?)?.toInt() ?? 1).clamp(1, kLevels.length);
         final st = (m['stars'] as List?)?.map((e) => (e as num).toInt()).toList();
-        if (st != null && st.length == 4) s.stars = st;
+        if (st != null) {
+          for (var i = 0; i < kLevels.length && i < st.length; i++) { s.stars[i] = st[i]; }
+        }
         s.awards = Set<String>.from((m['awards'] as List?)?.map((e) => '$e') ?? []);
         s.owned = Set<String>.from((m['owned'] as List?)?.map((e) => '$e') ?? ['kai']);
         s.character = '${m['character'] ?? 'kai'}';
@@ -336,7 +339,9 @@ class SpikeStrip {
 class EnemySpawn {
   final String type; // snail | mushroom | turtle | slime
   final double x, y; // feet position
-  const EnemySpawn(this.type, this.x, this.y);
+  final int hp; // >1 means a boss: that many stomps to defeat
+  final double scale; // >1 means a boss: drawn and hit that much bigger
+  const EnemySpawn(this.type, this.x, this.y, {this.hp = 1, this.scale = 1.0});
 }
 
 class LevelDef {
@@ -353,6 +358,7 @@ class LevelDef {
   final List<EnemySpawn> enemies;
   final List<double> checkpoints;
   final double flagX;
+  final bool boss; // boss arena: win by defeating the boss, not by the flag
 
   const LevelDef({
     required this.name,
@@ -368,6 +374,7 @@ class LevelDef {
     required this.enemies,
     required this.checkpoints,
     required this.flagX,
+    this.boss = false,
   });
 }
 
@@ -549,7 +556,7 @@ final List<LevelDef> kLevels = [
       Plat(3750, 160, 150),
     ],
     spikes: const [SpikeStrip(1500, g, 110), SpikeStrip(2600, g, 110), SpikeStrip(3900, g, 96)],
-        coins: [
+    coins: [
       ...coinRow(220, 380, 4),
       ...coinArc(700, 350, 4),
       ...coinRow(1100, 190, 3),
@@ -576,6 +583,91 @@ final List<LevelDef> kLevels = [
     checkpoints: const [1450, 3150],
     flagX: 4100,
   ),
+  // ---------------- Level 5: Sky High ----------------
+  LevelDef(
+    name: 'Sky High',
+    width: 4400,
+    grounds: [
+              Solid(0, g, 600, kH - g),
+      Solid(750, g, 450, kH - g),
+      Solid(1350, g, 550, kH - g),
+      Solid(2050, g, 550, kH - g),
+      Solid(2750, g, 550, kH - g),
+      Solid(3450, g, 950, kH - g),
+    ],
+    platforms: const [
+      Plat(620, 330, 140),
+      Plat(900, 250, 150),
+      Plat(1230, 300, 140),
+      Plat(1630, 220, 150),
+      Plat(1930, 320, 140),
+      Plat(2330, 250, 160),
+      Plat(2630, 320, 140),
+      Plat(3030, 230, 150),
+      Plat(3330, 300, 140),
+      Plat(3650, 220, 160),
+      Plat(3950, 160, 150),
+    ],
+    spikes: const [SpikeStrip(1000, g, 96), SpikeStrip(2200, g, 110), SpikeStrip(2900, g, 96), SpikeStrip(3600, g, 110)],
+    coins: [
+      ...coinRow(250, 380, 4),
+      ...coinArc(600, 350, 4),
+      ...coinRow(920, 210, 3),
+      ...coinArc(1200, 350, 4),
+      ...coinRow(1650, 180, 3),
+      ...coinArc(1900, 350, 4),
+      ...coinRow(2350, 210, 3),
+      ...coinArc(2600, 350, 4),
+      ...coinRow(3050, 190, 3),
+      ...coinArc(3300, 350, 4),
+      ...coinRow(3670, 180, 3),
+      ...coinRow(4100, 380, 4),
+    ],
+    hearts: const [Offset(1500, 380), Offset(3100, 380)],
+    gems: const [Offset(975, 205), Offset(2410, 205), Offset(3730, 175)],
+    star: const Offset(4025, 110),
+    enemies: const [
+      EnemySpawn('mushroom', 400, g),
+      EnemySpawn('snail', 900, g),
+      EnemySpawn('turtle', 1500, g),
+      EnemySpawn('slime', 2200, g),
+      EnemySpawn('mushroom', 2800, g),
+      EnemySpawn('turtle', 3200, g),
+      EnemySpawn('slime', 3700, g),
+    ],
+    checkpoints: const [1400, 2800],
+    flagX: 4280,
+  ),
+  // ---------------- Level 6: King Slime (boss) ----------------
+  LevelDef(
+    name: 'King Slime',
+    width: 2600,
+    boss: true,
+    grounds: [Solid(0, g, 2600, kH - g)],
+    platforms: const [
+      Plat(500, 300, 150),
+      Plat(900, 250, 150),
+      Plat(1220, 260, 160),
+      Plat(1500, 250, 150),
+      Plat(1900, 300, 150),
+    ],
+    coins: [
+      ...coinRow(300, 380, 4),
+      ...coinRow(520, 260, 3),
+      ...coinRow(920, 210, 3),
+      ...coinRow(1520, 210, 3),
+      ...coinRow(1920, 260, 3),
+      ...coinRow(2150, 380, 4),
+    ],
+    hearts: const [Offset(700, 380), Offset(1800, 380)],
+    gems: const [Offset(975, 205), Offset(1975, 255)],
+    star: const Offset(1300, 210),
+    enemies: const [
+      EnemySpawn('slime', 1500, g, hp: 3, scale: 4.5), // KING SLIME
+    ],
+    checkpoints: const [],
+    flagX: 99999, // unused: the boss is the goal
+  ),
 ];
 
 // ---------- Boot screen: loads art, sound, save, notifications ----------
@@ -596,22 +688,32 @@ class _BootState extends State<BootScreen> {
   }
 
   Future<void> _boot() async {
+    var save = SaveData();
     try {
-      setState(() { _step = 'Painting the world...'; _progress = 0.15; });
-      await Art.load();
-      setState(() { _step = 'Tuning the sounds...'; _progress = 0.6; });
+      _setStep('Painting the world...', 0.15);
+      await Art.load().timeout(const Duration(seconds: 15));
+    } catch (_) {}
+    try {
+      _setStep('Tuning the sounds...', 0.6);
       await Sfx.init();
-      setState(() { _step = 'Opening your save...'; _progress = 0.8; });
-      final save = await SaveData.load();
-      setState(() { _step = 'Setting reminders...'; _progress = 0.9; });
+    } catch (_) {}
+    try {
+      _setStep('Opening your save...', 0.8);
+      save = await SaveData.load();
+    } catch (_) {}
+    try {
+      _setStep('Setting reminders...', 0.9);
       await Notifier.init();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => MenuScreen(save: save)),
-      );
-    } catch (e) {
-      setState(() { _step = 'Something went wrong: $e'; });
-    }
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => MenuScreen(save: save)),
+    );
+  }
+
+  void _setStep(String s, double p) {
+    if (!mounted) return;
+    setState(() { _step = s; _progress = p; });
   }
 
   @override
@@ -672,7 +774,7 @@ class _ImgBtnState extends State<ImgBtn> {
         scale: _down ? 0.9 : 1.0,
         duration: const Duration(milliseconds: 90),
         curve: Curves.easeOutBack,
-        child: Image.asset(widget.asset, height: widget.height, fit: BoxFit.contain),
+        child: RawImage(image: Art.imgs[widget.asset], height: widget.height, fit: BoxFit.contain),
       ),
     );
   }
@@ -714,17 +816,19 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
     }
   }
 
+  bool _showPlus = false;
+
   Future<void> _claimChest() async {
     if (!save.chestAvailable) return;
-    await save.claimChest();
-    Sfx.play('chest');
-    if (mounted) setState(() {});
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('+75 coins! Come back tomorrow for more.'),
-        duration: Duration(seconds: 2),
-      ));
-    }
+    try {
+      await save.claimChest();
+      Sfx.play('chest');
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _showPlus = true);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _showPlus = false);
+    });
   }
 
   Widget _coinPill() {
@@ -736,7 +840,7 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
         border: Border.all(color: Colors.white54, width: 2),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Image.asset('assets/coin_0.png', height: 26),
+        RawImage(image: Art.imgs['coin_0.png'], height: 26),
         const SizedBox(width: 8),
         Text('${save.coins}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
       ]),
@@ -745,7 +849,7 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
 
   Widget _charOnStage() {
     final id = save.character;
-    final img = id == 'kai' ? 'assets/idle_0.png' : 'assets/$id.png';
+    final img = id == 'kai' ? 'idle_0.png' : '$id.png';
     return AnimatedBuilder(
       animation: _bob,
       builder: (_, child) {
@@ -756,7 +860,7 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
           child: Transform.rotate(angle: tilt, child: child),
         );
       },
-      child: Image.asset(img, height: 190, fit: BoxFit.contain),
+      child: RawImage(image: Art.imgs[img], height: 190, fit: BoxFit.contain),
     );
   }
 
@@ -775,7 +879,7 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
             colorFilter: ready
                 ? const ColorFilter.mode(Colors.transparent, BlendMode.multiply)
                 : const ColorFilter.mode(Colors.grey, BlendMode.saturation),
-            child: Image.asset('assets/chest_daily.png', height: 92),
+            child: RawImage(image: Art.imgs['chest_daily.png'], height: 92),
           ),
         ),
         const SizedBox(height: 4),
@@ -796,43 +900,43 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(fit: StackFit.expand, children: [
-        // bright world background
-        Image.asset('assets/sky.jpg', fit: BoxFit.cover),
-        Align(alignment: Alignment.bottomCenter, child: Image.asset('assets/mountains.png', fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter)),
-        Align(alignment: Alignment.bottomCenter, child: Image.asset('assets/hills.png', fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter)),
+        // bright world background (all from the preloaded image map: no asset decode here)
+        RawImage(image: Art.imgs['sky.jpg'], fit: BoxFit.cover),
+        Align(alignment: Alignment.bottomCenter, child: RawImage(image: Art.imgs['mountains.png'], fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter)),
+        Align(alignment: Alignment.bottomCenter, child: RawImage(image: Art.imgs['hills.png'], fit: BoxFit.fitWidth, alignment: Alignment.bottomCenter)),
         Align(
           alignment: Alignment.bottomCenter,
           child: SizedBox(
             height: 90,
             width: double.infinity,
-            child: Image.asset('assets/ground.png', repeat: ImageRepeat.repeatX, fit: BoxFit.none, alignment: Alignment.topLeft),
+            child: RawImage(image: Art.imgs['ground.png'], repeat: ImageRepeat.repeatX, fit: BoxFit.none, alignment: Alignment.topLeft),
           ),
         ),
         // logo
         Align(
           alignment: const Alignment(0, -0.78),
-          child: Image.asset('assets/logo.png', width: 340),
+          child: RawImage(image: Art.imgs['logo.png'], width: 340),
         ),
         // buttons, center-right
         Align(
           alignment: const Alignment(0.42, 0.05),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ImgBtn(asset: 'assets/btn_play.png', height: 88, onTap: () async {
+            ImgBtn(asset: 'btn_play.png', height: 88, onTap: () async {
               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LevelSelectScreen(save: save)));
               setState(() {});
             }),
             const SizedBox(height: 10),
             Row(mainAxisSize: MainAxisSize.min, children: [
-              ImgBtn(asset: 'assets/btn_store.png', height: 58, onTap: () async {
+              ImgBtn(asset: 'btn_store.png', height: 58, onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoreScreen(save: save)));
                 setState(() {});
               }),
               const SizedBox(width: 14),
-              ImgBtn(asset: 'assets/btn_achievements.png', height: 58, onTap: () {
+              ImgBtn(asset: 'btn_achievements.png', height: 58, onTap: () {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => AwardsScreen(save: save)));
               }),
               const SizedBox(width: 14),
-              ImgBtn(asset: 'assets/btn_settings.png', height: 58, onTap: () async {
+              ImgBtn(asset: 'btn_settings.png', height: 58, onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(save: save)));
                 setState(() {});
               }),
@@ -845,6 +949,22 @@ class _MenuState extends State<MenuScreen> with WidgetsBindingObserver, SingleTi
         Positioned(right: 22, bottom: 70, child: _chest()),
         // coins top right
         Positioned(top: 14, right: 16, child: _coinPill()),
+        // +75 flash after claiming the chest
+        Positioned(
+          top: 90, left: 0, right: 0,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _showPlus ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 300),
+              child: const Center(
+                child: Text('+75 COINS!', style: TextStyle(
+                  fontSize: 36, fontWeight: FontWeight.w900, color: Color(0xFFFFC93C),
+                  shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                )),
+              ),
+            ),
+          ),
+        ),
       ]),
     );
   }
@@ -1058,7 +1178,7 @@ class _StoreState extends State<StoreScreen> {
                 children: [for (final c in kRoster) _charCard(c)],
               ),
             ),
-          ),
+                      ),
         ]),
       ),
     );
@@ -1099,7 +1219,7 @@ class _StoreState extends State<StoreScreen> {
           else if (owned)
             const Text('TAP TO SELECT', style: TextStyle(color: Color(0xFF43A047), fontWeight: FontWeight.w800, fontSize: 12))
           else
-                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Image.asset('assets/coin_0.png', height: 18),
               const SizedBox(width: 4),
               Text('${c.price}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF6D4C41))),
@@ -1120,7 +1240,8 @@ class AwardDef {
 
 const List<AwardDef> kAwards = [
   AwardDef('first_win', 'First Steps', 'Finish your first level.'),
-  AwardDef('world1', 'World 1 Hero', 'Finish all 4 levels of World 1.'),
+  AwardDef('world1', 'World 1 Hero', 'Finish every level of World 1.'),
+  AwardDef('boss', 'Slime Slayer', 'Defeat King Slime.'),
   AwardDef('star1', 'Star Hunter', 'Collect a hidden star.'),
   AwardDef('rich', 'Coin Stacker', 'Hold 1000 coins at once.'),
   AwardDef('roster', 'Full Team', 'Unlock every character.'),
@@ -1281,38 +1402,45 @@ class _Enemy {
   double dir;
   final double x0;
   final double range;
+  int hp;
+  final double scale;
+  double flashT = 0;
   bool dying = false;
   double dieT = 0;
   double animT = 0;
 
-  _Enemy(this.type, this.x, this.y, {this.dir = -1, this.range = 70}) : x0 = x;
+  _Enemy(this.type, this.x, this.y, {this.dir = -1, this.range = 70, this.hp = 1, this.scale = 1.0}) : x0 = x;
+
+  bool get isBoss => scale > 1;
 
   double get speed {
-    switch (type) {
-      case 'snail': return 26;
-      case 'mushroom': return 46;
-      case 'turtle': return 40;
-      default: return 32; // slime
-    }
+    final base = switch (type) {
+      'snail' => 26.0,
+      'mushroom' => 46.0,
+      'turtle' => 40.0,
+      _ => 32.0, // slime
+    };
+    if (!isBoss) return base;
+    // boss: faster, and enrages as it loses HP
+    return base * 2.0 * (1 + (3 - hp) * 0.25);
   }
 
-  double get w {
-    switch (type) {
-      case 'snail': return 46;
-      case 'mushroom': return 42;
-      case 'turtle': return 56;
-      default: return 44;
-    }
-  }
+  double get baseW => switch (type) {
+        'snail' => 46.0,
+        'mushroom' => 42.0,
+        'turtle' => 56.0,
+        _ => 44.0,
+      };
 
-  double get h {
-    switch (type) {
-      case 'snail': return 34;
-      case 'mushroom': return 40;
-      case 'turtle': return 38;
-      default: return 34;
-    }
-  }
+  double get baseH => switch (type) {
+        'snail' => 34.0,
+        'mushroom' => 40.0,
+        'turtle' => 38.0,
+        _ => 34.0,
+      };
+
+  double get w => baseW * scale;
+  double get h => baseH * scale;
 
   int get frames => type == 'mushroom' ? 4 : 2;
 }
@@ -1358,6 +1486,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
   double hurtT = 0;
   double spawnX = 80, spawnY = kGroundTop;
   int lastCheckpoint = -1;
+  _Enemy? boss;
 
   // input
   bool inLeft = false, inRight = false;
@@ -1381,7 +1510,11 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     shieldUp = ability.shield;
-    enemies = [for (final e in level.enemies) _Enemy(e.type, e.x, e.y)];
+    enemies = [
+      for (final e in level.enemies)
+        _Enemy(e.type, e.x, e.y, hp: e.hp, scale: e.scale, range: e.scale > 1 ? 420 : 70)
+    ];
+    if (level.boss && enemies.isNotEmpty) boss = enemies.first;
     coins = List<Offset?>.from(level.coins);
     heartsTaken = List.filled(level.hearts.length, false);
     gemsTaken = List.filled(level.gems.length, false);
@@ -1527,6 +1660,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
         continue;
       }
       e.animT += dt;
+      if (e.flashT > 0) e.flashT -= dt;
       e.x += e.dir * e.speed * dt;
       if (e.x < e.x0 - e.range) { e.x = e.x0 - e.range; e.dir = 1; }
       if (e.x > e.x0 + e.range) { e.x = e.x0 + e.range; e.dir = -1; }
@@ -1536,19 +1670,30 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
           hy > e.y - e.h && hy - hh < e.y) {
         if (vy > 60 && prevFeet <= e.y - e.h + 18) {
           // stomp!
-          e.dying = true;
-          e.dieT = 0;
           vy = -520;
           onGround = false;
           Sfx.play('stomp');
-          _addFloat(e.x, e.y - e.h - 10, '+10', const Color(0xFF7B1FA2));
-          coinsGot++; // small coin bonus for a stomp
+          if (e.hp > 1) {
+            e.hp--;
+            e.flashT = 0.3;
+            _addFloat(e.x, e.y - e.h - 10, e.hp == 0 ? 'FINISH IT!' : '${e.hp} LEFT!', const Color(0xFFE53935));
+          } else {
+            e.dying = true;
+            e.dieT = 0;
+            _addFloat(e.x, e.y - e.h - 10, '+10', const Color(0xFF7B1FA2));
+            coinsGot++; // small coin bonus for a stomp
+          }
         } else {
           _hurt(false, fromX: e.x);
         }
       }
     }
     enemies.removeWhere((e) => e.dying && e.dieT > 0.35);
+    final b = boss;
+    if (level.boss && b != null && b.dying && b.dieT > 0.3) {
+      _win();
+      return;
+    }
 
     // ---- spikes hurt on touch
     if (invulnT <= 0) {
@@ -1623,7 +1768,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
     // ---- flag / win
     if (hx >= level.flagX) {
       _win();
-      return;
+            return;
     }
 
     // ---- floats
@@ -1649,7 +1794,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
   }
 
   void _hurt(bool pit, {double? fromX}) {
-          if (state != _PlayState.playing) return;
+    if (state != _PlayState.playing) return;
     if (!pit && invulnT > 0) return;
     if (!pit && shieldUp) {
       shieldUp = false;
@@ -1686,6 +1831,7 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
       save.unlockedLevel = widget.levelIndex + 2;
     }
     save.awards.add('first_win');
+    if (level.boss) save.awards.add('boss');
     if (save.unlockedLevel >= kLevels.length) save.awards.add('world1');
     if (save.coins >= 1000) save.awards.add('rich');
     await save.save();
@@ -1768,6 +1914,14 @@ class _GameState extends State<GameScreen> with SingleTickerProviderStateMixin, 
           Text(level.name.toUpperCase(), style: const TextStyle(
               color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900,
               shadows: [Shadow(color: Colors.black38, blurRadius: 3)])),
+          if (level.boss && boss != null && !boss!.dying) ...[
+            const SizedBox(width: 10),
+            for (var i = 0; i < boss!.hp; i++)
+              const Padding(
+                padding: EdgeInsets.only(right: 2),
+                child: Icon(Icons.favorite_rounded, color: Color(0xFFE53935), size: 20),
+              ),
+          ],
           const Spacer(),
           if (starTaken)
             const Padding(
@@ -2062,7 +2216,7 @@ class _GamePainter extends CustomPainter {
 
     // end flag
     final fx = g.level.flagX;
-    if (fx > viewL && fx < viewR) {
+    if (!g.level.boss && fx > viewL && fx < viewR) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(fx - 4, kGroundTop - 120, 8, 120), const Radius.circular(4)),
         Paint()..color = pole,
@@ -2117,10 +2271,12 @@ class _GamePainter extends CustomPainter {
       final dw = e.w * 1.45;
       final dh = e.h * 1.45;
       final squash = e.dying ? math.max(0.05, 1 - e.dieT / 0.35) : 1.0;
+      final flashing = e.flashT > 0 && (g.timeT * 20).floor() % 2 == 0;
       canvas.save();
       canvas.translate(e.x, e.y + 2);
       canvas.scale(e.dir > 0 ? -1.0 : 1.0, squash);
-      _img(canvas, '${e.type}_$frame.png', Rect.fromLTWH(-dw / 2, -dh, dw, dh));
+      _img(canvas, '${e.type}_$frame.png', Rect.fromLTWH(-dw / 2, -dh, dw, dh),
+          opacity: flashing ? 0.35 : 1);
       canvas.restore();
     }
 
